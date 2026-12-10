@@ -1,0 +1,35 @@
+spring:
+  datasource:
+    url: ${FLOWFORGE_DB_URL:jdbc:postgresql://localhost:5432/flowforge}
+    username: ${FLOWFORGE_DB_USER:flowforge}
+    password: ${FLOWFORGE_DB_PASSWORD}
+  mvc:
+    problemdetails:
+      enabled: true
+  mail:
+    host: ${FLOWFORGE_SMTP_HOST:localhost}
+    port: ${FLOWFORGE_SMTP_PORT:1025}
+    properties:
+      "mail.smtp.connectiontimeout": 3000
+      "mail.smtp.timeout": 3000
+      "mail.smtp.writetimeout": 3000
+server:
+  forward-headers-strategy: none
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+flowforge:
+  jwt-key: ${FLOWFORGE_JWT_KEY}
+  credentials:
+    active-key: ${FLOWFORGE_CREDENTIAL_ACTIVE_KEY:v1}
+    keys: ${FLOWFORGE_CREDENTIAL_KEYS}
+  mail-from: ${FLOWFORGE_MAIL_FROM:flowforge@example.test}

@@ -1,0 +1,81 @@
+name: Backend
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/**/pom.xml
+      - run: mvn -B -f backend/pom.xml verify
+      - name: Configure the local Compose stack
+        shell: bash
+        run: |
+          {
+            printf 'FLOWFORGE_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'FLOWFORGE_RABBIT_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'FLOWFORGE_JWT_KEY=%s\n' "$(openssl rand -base64 32)"
+            printf 'FLOWFORGE_CREDENTIAL_KEYS=v1=%s\n' "$(openssl rand -base64 32)"
+          } > .env
+      - name: Start the Compose stack
+        run: docker compose up --build --detach
+      - name: Verify routing, session refresh, and distributed execution
+        shell: bash
+        run: |
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 --max-time 5 \
+            http://localhost:8080/actuator/health/readiness | jq -e '.status == "UP"'
+          frontend=http://localhost:4173
+          curl -fsS "$frontend/templates" -o "$RUNNER_TEMP/flowforge-index.html"
+          asset=$(rg -o -m 1 '/assets/[^" ]+\.js' "$RUNNER_TEMP/flowforge-index.html")
+          curl -fsS "$frontend$asset" -o /dev/null
+          cookie_jar=$(mktemp)
+          trap 'rm -f "$cookie_jar"' EXIT
+          curl -fsS -c "$cookie_jar" -H 'Content-Type: application/json' \
+            --data '{"email":"smoke@example.test","displayName":"Compose Smoke","password":"Compose smoke test passphrase"}' \
+            "$frontend/api/v1/auth/register" | jq -e '.accessToken | length > 0'
+          token=$(curl -fsS -b "$cookie_jar" -H 'X-FlowForge-Session: 1' -X POST \
+            "$frontend/api/v1/auth/refresh" | jq -er '.accessToken')
+          api() {
+            local path=$1
+            shift
+            curl -fsS --max-time 10 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+              "$@" "$frontend/api/v1$path"
+          }
+          api '/workspaces?page=0&size=25' | jq -e 'type == "array" and length == 0'
+          workspace=$(api /workspaces --data '{"name":"Compose Smoke"}' | jq -er '.id')
+          workflow=$(api "/workspaces/$workspace/workflows/import" --data \
+            '{"formatVersion":1,"name":"Compose Smoke","tags":[],"definition":{"nodes":[{"id":"start","type":"manual"},{"id":"result","type":"generate-json","config":{"value":"verified"}}],"edges":[{"source":"start","sourcePort":"out","target":"result","targetPort":"in"}]}}' \
+            | jq -er '.id')
+          version=$(api "/workflows/$workflow/publish" --data '{"expectedRevision":1}' | jq -er '.version')
+          execution=$(api "/workflows/$workflow/execute/async" --data "{\"version\":$version,\"triggerId\":\"start\"}" \
+            | jq -er '.id')
+          execution_path="/workflows/$workflow/executions/$execution"
+          for attempt in {1..30}; do
+            result=$(api "$execution_path")
+            case $(jq -er '.status' <<< "$result") in
+              SUCCESS) break ;;
+              FAILED|CANCELLED) echo 'Smoke workflow failed'; exit 1 ;;
+            esac
+            sleep 2
+          done
+          jq -e '.status == "SUCCESS" and .report.nodes.result.outputs.out == "verified"' <<< "$result"
+          api "$execution_path/events" -N -H 'Accept: text/event-stream' -o "$RUNNER_TEMP/flowforge-events.txt"
+          rg -q '^event: ?progress' "$RUNNER_TEMP/flowforge-events.txt"
+      - name: Collect Compose diagnostics
+        if: failure()
+        run: docker compose ps -a && docker compose logs --no-color --tail=100
+      - name: Stop the Compose stack
+        if: always()
+        run: docker compose down --volumes

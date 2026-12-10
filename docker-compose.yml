@@ -1,0 +1,80 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: flowforge
+      POSTGRES_USER: flowforge
+      POSTGRES_PASSWORD: ${FLOWFORGE_DB_PASSWORD:?Set FLOWFORGE_DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "flowforge", "-d", "flowforge"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:8025:8025"
+  rabbitmq:
+    image: rabbitmq:4.2-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: flowforge
+      RABBITMQ_DEFAULT_PASS: ${FLOWFORGE_RABBIT_PASSWORD:?Set FLOWFORGE_RABBIT_PASSWORD in .env}
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    environment:
+      FLOWFORGE_DB_URL: jdbc:postgresql://postgres:5432/flowforge
+      FLOWFORGE_DB_PASSWORD: ${FLOWFORGE_DB_PASSWORD:?Set FLOWFORGE_DB_PASSWORD in .env}
+      FLOWFORGE_JWT_KEY: ${FLOWFORGE_JWT_KEY:?Set FLOWFORGE_JWT_KEY in .env}
+      FLOWFORGE_CREDENTIAL_ACTIVE_KEY: ${FLOWFORGE_CREDENTIAL_ACTIVE_KEY:-v1}
+      FLOWFORGE_CREDENTIAL_KEYS: ${FLOWFORGE_CREDENTIAL_KEYS:?Set FLOWFORGE_CREDENTIAL_KEYS in .env}
+      FLOWFORGE_SMTP_HOST: mailpit
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8080:8080"
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/worker.Dockerfile
+    environment:
+      FLOWFORGE_DB_URL: jdbc:postgresql://postgres:5432/flowforge
+      FLOWFORGE_DB_PASSWORD: ${FLOWFORGE_DB_PASSWORD:?Set FLOWFORGE_DB_PASSWORD in .env}
+      FLOWFORGE_RABBIT_HOST: rabbitmq
+      FLOWFORGE_RABBIT_PASSWORD: ${FLOWFORGE_RABBIT_PASSWORD:?Set FLOWFORGE_RABBIT_PASSWORD in .env}
+      FLOWFORGE_WORKER_CONCURRENCY: ${FLOWFORGE_WORKER_CONCURRENCY:-2}
+      FLOWFORGE_WORKER_PREFETCH: ${FLOWFORGE_WORKER_PREFETCH:-1}
+      FLOWFORGE_WORKER_DB_POOL_SIZE: ${FLOWFORGE_WORKER_DB_POOL_SIZE:-12}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      api:
+        condition: service_started
+  frontend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/frontend.Dockerfile
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      - "127.0.0.1:4173:80"
+volumes:
+  postgres-data:
+  rabbit-data:

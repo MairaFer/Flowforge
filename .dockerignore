@@ -1,0 +1,10 @@
+.git
+.env
+.env.production
+.cloudflare-tunnel-token
+.wrangler
+.flowforge-local
+**/target
+**/node_modules
+**/dist
+frontend/dist-portfolio

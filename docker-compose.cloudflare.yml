@@ -1,0 +1,24 @@
+services:
+  api:
+    environment:
+      SERVER_TOMCAT_REMOTEIP_REMOTEIPHEADER: CF-Connecting-IP
+  gateway:
+    ports: !reset []
+    networks: [default, tunnel]
+    volumes: !override
+      - ./infrastructure/docker/cloudflare.Caddyfile:/etc/caddy/Caddyfile:ro
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    user: '65532:65532'
+    depends_on: [gateway]
+    command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/cloudflare-token]
+    secrets: [cloudflare-token]
+    networks: [tunnel]
+
+networks:
+  tunnel:
+
+secrets:
+  cloudflare-token:
+    file: ./.cloudflare-tunnel-token

@@ -1,0 +1,22 @@
+spring:
+  datasource:
+    url: ${FLOWFORGE_DB_URL:jdbc:postgresql://localhost:5432/flowforge}
+    username: ${FLOWFORGE_DB_USER:flowforge}
+    password: ${FLOWFORGE_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${FLOWFORGE_WORKER_DB_POOL_SIZE:12}
+  rabbitmq:
+    host: ${FLOWFORGE_RABBIT_HOST:localhost}
+    username: ${FLOWFORGE_RABBIT_USER:flowforge}
+    password: ${FLOWFORGE_RABBIT_PASSWORD}
+    connection-timeout: 4s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        concurrency: ${FLOWFORGE_WORKER_CONCURRENCY:2}
+        prefetch: ${FLOWFORGE_WORKER_PREFETCH:1}
+        default-requeue-rejected: false

@@ -1,0 +1,46 @@
+services:
+  postgres:
+    restart: unless-stopped
+  rabbitmq:
+    restart: unless-stopped
+  mailpit:
+    profiles: [local-mail]
+    ports: !reset []
+  api:
+    restart: unless-stopped
+    ports: !reset []
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      FLOWFORGE_SMTP_HOST: ${FLOWFORGE_SMTP_HOST:?Set FLOWFORGE_SMTP_HOST}
+      FLOWFORGE_SMTP_PORT: ${FLOWFORGE_SMTP_PORT:-587}
+      FLOWFORGE_MAIL_FROM: ${FLOWFORGE_MAIL_FROM:?Set FLOWFORGE_MAIL_FROM}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:?Set SPRING_MAIL_USERNAME}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:?Set SPRING_MAIL_PASSWORD}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: 'true'
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: 'true'
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: 'true'
+  worker:
+    restart: unless-stopped
+  frontend:
+    restart: unless-stopped
+    ports: !reset []
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [api, frontend]
+    environment:
+      FLOWFORGE_DOMAIN: ${FLOWFORGE_DOMAIN:?Set FLOWFORGE_DOMAIN}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./infrastructure/docker/production.Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

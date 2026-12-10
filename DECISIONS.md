@@ -1,0 +1,8 @@
+# Decisões arquiteturais iniciais
+
+- **DAG e ordenação de Kahn**. Grafos acíclicos tornam explícitas as dependências e permitem identificar operações prontas por grau de entrada. Kahn fornece ordenação determinística para a mesma entrada e evita recursão profunda. A abordagem também rejeita ciclos, por isso repetições arbitrárias exigiriam uma extensão explícita do modelo. Uma busca em profundidade iterativa também teria custo linear, mas exigiria manter estados de visita e uma pilha para produzir a ordem.
+
+- **Java 21 e Spring Boot 3.5**. Mantêm a stack solicitada e disponibilizam segurança, validação e integração com Flyway. A referência de compatibilidade é a [documentação do Spring Boot](https://docs.spring.io/spring-boot/3.5/system-requirements.html).
+- **Monólito modular e worker futuro**. Uma API concentra operações transacionais da plataforma. Um worker poderá evoluir sua concorrência independentemente quando houver filas. Serviços separados por domínio aumentariam a operação antes de existir uma necessidade correspondente.
+- **PostgreSQL, Flyway e JDBC para identidade e workspaces**. SQL parametrizado deixa explícitos o lock de sessão e os predicados de autorização. Essa escolha exige mapeamento manual de resultados. Spring Data JPA permanece previsto para módulos em que o mapeamento de agregados justificar seu uso.
+- **JWT curto e sessão revogável**. A API verifica a assinatura e os prazos do JWT e consulta sua sessão ativa no PostgreSQL a cada requisição autenticada. Essa consulta acrescenta uma ida ao banco e permite rejeitar tokens revogados na próxima requisição. A rotação guarda apenas o hash do refresh token.
